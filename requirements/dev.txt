@@ -1,0 +1,7 @@
+# Local tooling for evaluation, load and fault tests (not used by containers).
+# The runtime images install requirements/<service>.txt instead.
+httpx==0.28.1
+tiktoken==0.8.0
+matplotlib==3.11.2
+locust==2.48.0
+pytest==9.2.0

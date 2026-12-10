@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements/dev.txt
+
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements/dev.txt
+
+      # data/processed/ is git-ignored, but test_local.py needs one JSON per
+      # document with its page count. Derive a minimal fixture from the gold set.
+      - name: Prepare document metadata fixture
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          rows = [
+              json.loads(line)
+              for line in Path('data/eval/questions.jsonl').read_text(encoding='utf-8').splitlines()
+              if line.strip()
+          ]
+          docs: dict[str, set[int]] = {}
+          for row in rows:
+              for source in row.get('gold_sources') or []:
+                  docs.setdefault(source['doc_id'], set()).update(source['pages'])
+
+          out = Path('data/processed/documents')
+          out.mkdir(parents=True, exist_ok=True)
+          for doc_id, pages in docs.items():
+              (out / f'{doc_id}.json').write_text(
+                  json.dumps({'doc_id': doc_id, 'pages': sorted(pages)}),
+                  encoding='utf-8',
+              )
+          print(f'prepared {len(docs)} document fixtures')
+          PY
+
+      - name: Run unit tests
+        run: python -m pytest tests -q
+
+  validate-config:
+    name: Validate configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate docker compose file
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Validate HAProxy configuration
+        run: |
+          docker run --rm \
+            -v "$PWD/monitoring/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" \
+            haproxy:3.0-alpine \
+            haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
+
+      - name: Check Python syntax
+        run: python -m compileall -q services eval scripts tests
+
+  build-images:
+    name: Build image (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: embedding
+            requirements: embedding.txt
+            extra: EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+          - service: retrieval
+            requirements: retrieval.txt
+            extra: RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+          - service: generation
+            requirements: generation.txt
+            extra: ''
+          - service: gateway
+            requirements: gateway.txt
+            extra: ''
+          - service: ingestion
+            requirements: ingestion.txt
+            extra: OCR_BACKEND=tesseract
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: false
+          load: true
+          tags: ragops-${{ matrix.service }}:ci
+          build-args: |
+            SERVICE=${{ matrix.service }}
+            REQUIREMENTS=${{ matrix.requirements }}
+            ${{ matrix.extra }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}

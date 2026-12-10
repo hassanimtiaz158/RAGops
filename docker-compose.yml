@@ -1,0 +1,292 @@
+name: ragops
+
+# ---------------------------------------------------------------------------
+# Shared application configuration.  Anything tunable is read from .env so the
+# same images can be redeployed with different chunking / retrieval / LLM
+# settings without a rebuild.  Secrets (LLM key, admin token) live only in .env
+# and are never baked into images.
+# ---------------------------------------------------------------------------
+x-app-env: &app-env
+  ENVIRONMENT: ${ENVIRONMENT:-local}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_DIR: /var/log/ragops
+  ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+  QDRANT_URL: http://qdrant:6333
+  COLLECTION_NAME: ${COLLECTION_NAME:-policy_chunks}
+  EMBEDDING_URL: http://embedding:8000
+  RETRIEVAL_URL: http://retrieval:8000
+  GENERATION_URL: http://generation:8000
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+  VECTOR_SIZE: ${VECTOR_SIZE:-384}
+  TOP_K: ${TOP_K:-5}
+  MIN_SCORE: ${MIN_SCORE:-0.30}
+  RERANK_ENABLED: ${RERANK_ENABLED:-false}
+  CHUNK_SIZE_TOKENS: ${CHUNK_SIZE_TOKENS:-512}
+  CHUNK_OVERLAP_PCT: ${CHUNK_OVERLAP_PCT:-10}
+  OCR_BACKEND: ${OCR_BACKEND:-tesseract}
+  LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+  LLM_MODEL: ${LLM_MODEL:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  MOCK_LLM_LATENCY_MS: ${MOCK_LLM_LATENCY_MS:-0}
+  DATA_DIR: /data/raw
+  PROCESSED_DIR: /data/processed
+  INGEST_ON_STARTUP: ${INGEST_ON_STARTUP:-true}
+
+x-app: &app
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    <<: *app-env
+  volumes:
+    - ragops_logs:/var/log/ragops
+  stop_grace_period: 20s
+
+x-healthcheck: &healthcheck
+  interval: 10s
+  timeout: 5s
+  retries: 12
+  start_period: 30s
+
+services:
+  # -------------------------------------------------------------------------
+  # Vector database
+  # -------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    restart: unless-stopped
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_storage:/qdrant/storage
+    environment:
+      QDRANT__SERVICE__ENABLE_TLS: "false"
+      QDRANT__LOG_LEVEL: WARN
+      QDRANT__TELEMETRY_DISABLED: "true"
+    mem_limit: 1g
+    stop_grace_period: 30s
+
+  # -------------------------------------------------------------------------
+  # Stateless services (scale with: docker compose up -d --scale gateway=2 ...)
+  # -------------------------------------------------------------------------
+  embedding:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SERVICE: embedding
+        REQUIREMENTS: embedding.txt
+        EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+    environment:
+      <<: *app-env
+      SERVICE_NAME: embedding
+    depends_on:
+      qdrant:
+        condition: service_started
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4).status==200 else 1)"]
+      start_period: 90s
+    mem_limit: 1200m
+    mem_reservation: 400m
+
+  retrieval:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SERVICE: retrieval
+        REQUIREMENTS: retrieval.txt
+        RERANK_MODEL: ${RERANK_MODEL:-Xenova/ms-marco-MiniLM-L-6-v2}
+    environment:
+      <<: *app-env
+      SERVICE_NAME: retrieval
+    depends_on:
+      qdrant:
+        condition: service_started
+      embedding:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=4).status==200 else 1)"]
+      start_period: 60s
+    mem_limit: 1200m
+    mem_reservation: 300m
+
+  generation:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SERVICE: generation
+        REQUIREMENTS: generation.txt
+    environment:
+      <<: *app-env
+      SERVICE_NAME: generation
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-45}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status==200 else 1)"]
+    mem_limit: 500m
+
+  gateway:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SERVICE: gateway
+        REQUIREMENTS: gateway.txt
+    environment:
+      <<: *app-env
+      SERVICE_NAME: gateway
+    expose:
+      - "8000"
+    depends_on:
+      retrieval:
+        condition: service_healthy
+      generation:
+        condition: service_started
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status==200 else 1)"]
+    mem_limit: 700m
+
+  # Load balancer in front of the gateway replicas.  Compose DNS returns one
+  # address per replica and HAProxy's server-template tracks them, so
+  # `--scale gateway=N` needs no config change.
+  haproxy:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    ports:
+      - "${GATEWAY_PORT:-8000}:8000"
+      - "${HAPROXY_STATS_PORT:-8404}:8404"
+    volumes:
+      - ./monitoring/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    mem_limit: 200m
+
+  ingestion:
+    <<: *app
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      args:
+        SERVICE: ingestion
+        REQUIREMENTS: ingestion.txt
+        OCR_BACKEND: ${OCR_BACKEND:-tesseract}
+    environment:
+      <<: *app-env
+      SERVICE_NAME: ingestion
+      INGESTION_WORKERS: ${INGESTION_WORKERS:-2}
+    ports:
+      - "${INGESTION_PORT:-8005}:8000"
+    volumes:
+      - ragops_logs:/var/log/ragops
+      - ./data:/data
+    depends_on:
+      qdrant:
+        condition: service_started
+      embedding:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status==200 else 1)"]
+      start_period: 45s
+    mem_limit: 2500m
+    mem_reservation: 500m
+
+  # -------------------------------------------------------------------------
+  # Observability
+  # -------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - gateway
+    mem_limit: 700m
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-ragops}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_LOG_LEVEL: warn
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+    mem_limit: 400m
+
+  loki:
+    image: grafana/loki:3.3.2
+    restart: unless-stopped
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./monitoring/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    mem_limit: 500m
+
+  promtail:
+    image: grafana/promtail:3.3.2
+    restart: unless-stopped
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./monitoring/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - ragops_logs:/var/log/ragops:ro
+      - promtail_positions:/var/lib/promtail
+    depends_on:
+      - loki
+    mem_limit: 200m
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    mem_limit: 400m
+
+volumes:
+  qdrant_storage:
+  prometheus_data:
+  grafana_data:
+  loki_data:
+  promtail_positions:
+  ragops_logs:

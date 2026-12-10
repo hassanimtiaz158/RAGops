@@ -1,0 +1,26 @@
+# Production overlay used by the CD workflow.
+#
+# The base docker-compose.yml keeps `build:` sections for local development.
+# This overlay pins the five application services to the images published by
+# GitHub Actions. Infrastructure images (qdrant, haproxy, prometheus, grafana,
+# loki, promtail, cadvisor) are unchanged.
+#
+# Expected environment on the deploy host:
+#   GITHUB_REPOSITORY=owner/repo
+#   IMAGE_TAG=<git sha published by CD>
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  embedding:
+    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-embedding:${IMAGE_TAG:-latest}
+  retrieval:
+    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-retrieval:${IMAGE_TAG:-latest}
+  generation:
+    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-generation:${IMAGE_TAG:-latest}
+  gateway:
+    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-gateway:${IMAGE_TAG:-latest}
+  ingestion:
+    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-ingestion:${IMAGE_TAG:-latest}

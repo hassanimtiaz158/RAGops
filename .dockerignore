@@ -1,0 +1,17 @@
+.git
+.gitignore
+.venv
+__pycache__
+*.pyc
+.env
+.env.*
+!.env.example
+data/processed
+data/raw/uploads
+reports/figures
+eval/results
+loadtest/results
+tests
+docs
+README.md
+REPORT.md

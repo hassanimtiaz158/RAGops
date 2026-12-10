@@ -1,0 +1,66 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+  external_labels:
+    deployment: ragops-local
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Docker's embedded DNS returns one A record per replica.  dns_sd keeps the
+  # target list in sync while services are scaled up/down, so the same scrape
+  # config works for 1, 2 or 4 replicas.
+  - job_name: gateway
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["gateway"]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: retrieval
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["retrieval"]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: generation
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["generation"]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: embedding
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["embedding"]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: ingestion
+    metrics_path: /metrics
+    dns_sd_configs:
+      - names: ["ingestion"]
+        type: A
+        port: 8000
+        refresh_interval: 10s
+
+  - job_name: qdrant
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["qdrant:6333"]
+
+  - job_name: cadvisor
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["cadvisor:8080"]

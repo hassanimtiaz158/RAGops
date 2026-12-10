@@ -1,0 +1,23 @@
+ Image ragops-gateway Building 
+ Image ragops-generation Building 
+ Image ragops-retrieval Building 
+ Image ragops-ingestion Building 
+ Image ragops-embedding Building 
+Dockerfile:36
+
+--------------------
+
+  34 |     
+
+  35 |     COPY requirements/ /app/requirements/
+
+  36 | >>> RUN pip install --no-cache-dir --timeout 120 --retries 8 -r /app/requirements/${REQUIREMENTS}
+
+  37 |     
+
+  38 |     COPY services/common /app/common
+
+--------------------
+
+target retrieval: failed to solve: process "/bin/sh -c pip install --no-cache-dir --timeout 120 --retries 8 -r /app/requirements/${REQUIREMENTS}" did not complete successfully: exit code: 1
+

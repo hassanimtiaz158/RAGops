@@ -1,0 +1,18 @@
+# Runtime dependencies shared by all services
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+pydantic==2.10.4
+pydantic-settings==2.7.0
+qdrant-client==1.12.2
+prometheus-client==0.21.1
+orjson==3.10.13
+
+# Ingestion / parsing
+pymupdf==1.25.1
+tiktoken==0.8.0
+rapidocr-onnxruntime==1.4.4
+tenacity==9.0.0
+
+# Embeddings (ONNX, CPU)
+fastembed==0.5.1

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>RAGOps — Insurance Policy Q&A</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0b0f14; --panel:#141a22; --line:#243040; --text:#e8eef6; --muted:#8fa3ba; --accent:#4ea1ff; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f6f8fb; --panel:#ffffff; --line:#e2e8f0; --text:#0f172a; --muted:#5b6b80; --accent:#1565d8; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 80px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:6px; }
+  h1 { font-size: 22px; margin:0; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); font-size:13px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:18px; }
+  form { display:flex; gap:8px; }
+  input[type=text] { flex:1; padding:12px 14px; border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--text); font-size:15px; }
+  input[type=text]:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  button { padding:12px 18px; border-radius:9px; border:0; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.55; cursor:default; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; color:var(--muted); font-size:13px; margin-top:12px; align-items:center; }
+  select { background:transparent; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px 8px; }
+  .answer { white-space:pre-wrap; display:none; }
+  .answer.show { display:block; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; }
+  .src { border-top:1px solid var(--line); margin-top:14px; padding-top:12px; }
+  .src h3 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 8px; }
+  .citation { border:1px solid var(--line); border-radius:9px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+  .citation b { color:var(--accent); }
+  .badge { display:inline-block; border-radius:999px; padding:2px 9px; font-size:12px; border:1px solid var(--line); color:var(--muted); }
+  .badge.warn { border-color:#a16207; color:#eab308; }
+  .samples { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .samples button { background:transparent; color:var(--muted); border:1px solid var(--line); padding:6px 10px; font-weight:400; font-size:12.5px; border-radius:999px; }
+  .samples button:hover { color:var(--text); border-color:var(--accent); }
+  details summary { cursor:pointer; color:var(--muted); font-size:12.5px; margin-top:8px; }
+  pre { overflow:auto; background:rgba(127,127,127,.08); padding:10px; border-radius:8px; font-size:12px; }
+  .err { color:#f87171; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>RAGOps</h1>
+    <span class="sub">Insurance policy question answering · cited, abstaining, observable</span>
+  </header>
+  <div class="sub">Answers are grounded in the indexed UBL Insurers policy wordings. The system abstains when the corpus has no evidence.</div>
+
+  <div class="panel">
+    <form id="qform">
+      <input id="question" type="text" autocomplete="off" placeholder="e.g. Does motor insurance cover damage caused by flooding?" required />
+      <button id="ask" type="submit">Ask</button>
+    </form>
+    <div class="samples" id="samples">
+      <button type="button">What risks are covered under the motor insurance policy?</button>
+      <button type="button">What are the major exclusions under the home insurance policy?</button>
+      <button type="button">What documents are required to submit a motor insurance claim?</button>
+      <button type="button">Does travel insurance cover damage to a spacecraft?</button>
+    </div>
+    <div class="row">
+      <label>top-k <select id="topk"><option>3</option><option selected>5</option><option>10</option></select></label>
+      <label>Document <select id="docid">
+        <option value="">All documents</option>
+        <option value="domestic-air-travel-policy-wording">Domestic Air Travel</option>
+        <option value="home-insurance-policy-wording">Home Insurance</option>
+        <option value="motor-insurance-policy-wording">Motor Insurance</option>
+        <option value="personal-accident-insurance-policy-wording">Personal Accident</option>
+        <option value="policy-wording-scheduleex-countries">Schedule of Countries</option>
+      </select></label>
+      <span id="status" class="badge">idle</span>
+    </div>
+  </div>
+
+  <div class="panel answer" id="answerPanel">
+    <div id="answer" class="answer"></div>
+    <div id="timings" class="row mono"></div>
+    <div class="src" id="sources" style="display:none">
+      <h3>Sources</h3>
+      <div id="citations"></div>
+    </div>
+    <details><summary>Raw response</summary><pre id="raw" class="mono"></pre></details>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $("qform"), input = $("question"), button = $("ask");
+let last = null;
+
+document.querySelectorAll("#samples button").forEach((b) => {
+  b.addEventListener("click", () => { input.value = b.textContent; form.requestSubmit(); });
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = input.value.trim();
+  if (!question) return;
+  const docId = $("docid").value;
+  setBusy(true);
+  $("status").textContent = "retrieving";
+  $("status").className = "badge";
+  const started = performance.now();
+  try {
+    const response = await fetch("/v1/query", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        question,
+        top_k: Number($("topk").value),
+        ...(docId ? { doc_ids: [docId] } : {}),
+        include_context: false,
+      }),
+    });
+    const data = await response.json();
+    last = data;
+    if (!response.ok) throw new Error((data.error && data.error.message) || `HTTP ${response.status}`);
+    render(data, performance.now() - started);
+    $("status").textContent = data.abstained ? "abstained" : "answered";
+    $("status").className = "badge";
+  } catch (error) {
+    $("answer").textContent = "Request failed: " + error.message;
+    $("answer").classList.add("show");
+    $("answerPanel").classList.add("show");
+    $("sources").style.display = "none";
+    $("raw").textContent = "";
+    $("timings").textContent = "";
+    $("status").textContent = "error";
+    $("status").className = "badge warn";
+  } finally {
+    setBusy(false);
+  }
+});
+
+function render(data, wallMs) {
+  $("answer").textContent = data.answer;
+  $("answer").classList.add("show");
+  $("answerPanel").classList.add("show");
+  const t = data.timings || {};
+  $("timings").textContent =
+    `total ${fmt(wallMs)} · embed ${fmt(t.embed_ms)} · retrieve ${fmt(t.retrieve_ms)} · generate ${fmt(t.generate_ms)}` +
+    ` · request ${data.request_id}` + (data.abstained ? ` · abstained (${data.abstain_reason})` : "");
+  const citations = data.citations || [];
+  $("sources").style.display = citations.length ? "block" : "none";
+  $("citations").innerHTML = citations.map((c) =>
+    `<div class="citation"><b>[${c.marker}]</b> ${escapeHtml(c.doc_title)} — page ${c.page}` +
+    `${c.section ? " · " + escapeHtml(c.section) : ""} <span class="badge">score ${c.score}</span>` +
+    `<div class="sub">${escapeHtml(c.snippet)}…</div></div>`).join("");
+  $("raw").textContent = JSON.stringify(data, null, 2);
+}
+
+function fmt(ms) { return ms === undefined || ms === null ? "–" : `${Math.round(ms)} ms`; }
+function setBusy(busy) { button.disabled = busy; button.textContent = busy ? "Working…" : "Ask"; }
+function escapeHtml(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+</script>
+</body>
+</html>

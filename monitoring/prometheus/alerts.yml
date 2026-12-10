@@ -1,0 +1,123 @@
+groups:
+  - name: ragops-availability
+    rules:
+      - alert: RagopsServiceDown
+        expr: up{job=~"gateway|retrieval|generation|embedding|ingestion|qdrant"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} ({{ $labels.job }}) for more than 1 minute."
+
+      - alert: RagopsNoTraffic
+        expr: sum(rate(ragops_http_requests_total{service="gateway",route="/v1/query"}[5m])) == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "No RAG queries in the last 15 minutes"
+          description: "The gateway is up but has not served any /v1/query requests. Check callers or routing."
+
+  - name: ragops-latency
+    rules:
+      - alert: RagopsHighQueryLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(ragops_rag_end_to_end_seconds_bucket[2m]))
+          ) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "P95 end-to-end RAG latency above 5s"
+          description: "P95 latency is {{ $value | humanizeDuration }} over the last 2 minutes (threshold 5s)."
+
+      - alert: RagopsHighGenerationLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(ragops_llm_request_duration_seconds_bucket[5m]))
+          ) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM P95 latency above 20s"
+          description: "Generation latency is {{ $value | humanizeDuration }}. Check the upstream LLM provider."
+
+      - alert: RagopsHighEmbeddingLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(ragops_embedding_duration_seconds_bucket[5m]))
+          ) > 1.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Embedding P95 latency above 1.5s"
+          description: "Embedding inference is slow ({{ $value | humanizeDuration }}); consider more replicas."
+
+  - name: ragops-errors
+    rules:
+      - alert: RagopsHighErrorRate
+        expr: |
+          sum(rate(ragops_http_requests_total{service="gateway",status=~"5.."}[2m]))
+          /
+          clamp_min(sum(rate(ragops_http_requests_total{service="gateway"}[2m])), 0.001)
+          > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Gateway error rate above 5%"
+          description: "{{ $value | humanizePercentage }} of requests failed over the last 2 minutes."
+
+      - alert: RagopsLlmRateLimited
+        expr: sum(rate(ragops_llm_errors_total{reason="rate_limited"}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM API is rate limiting requests"
+          description: "Sustained 429s from the LLM provider; provision quota or add backoff."
+
+      - alert: RagopsUpstreamFailures
+        expr: sum by (target) (rate(ragops_upstream_errors_total[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Upstream {{ $labels.target }} failing"
+          description: "Service-to-service calls to {{ $labels.target }} are failing at {{ $value }}/s."
+
+  - name: ragops-ingestion
+    rules:
+      - alert: RagopsIngestionQueueBacklog
+        expr: max(ragops_ingestion_queue_depth) > 8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ingestion queue is backing up"
+          description: "More than 8 documents have been waiting for more than 5 minutes."
+
+      - alert: RagopsIngestionFailures
+        expr: increase(ragops_ingestion_documents_total{status="failed"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Document ingestion failures"
+          description: "{{ $value }} document(s) failed ingestion in the last 15 minutes."
+
+  - name: ragops-cost
+    rules:
+      - alert: RagopsLlmSpendHigh
+        expr: sum(increase(ragops_llm_cost_usd_total[1h])) > 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "LLM spend above $1 in the last hour"
+          description: "Estimated spend is ${{ $value | printf \"%.2f\" }}. Check token consumption."

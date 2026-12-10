@@ -1,0 +1,92 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.service }} to GHCR
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: embedding
+            requirements: embedding.txt
+            extra: EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+          - service: retrieval
+            requirements: retrieval.txt
+            extra: RERANK_MODEL=Xenova/ms-marco-MiniLM-L-6-v2
+          - service: generation
+            requirements: generation.txt
+            extra: ''
+          - service: gateway
+            requirements: gateway.txt
+            extra: ''
+          - service: ingestion
+            requirements: ingestion.txt
+            extra: OCR_BACKEND=tesseract
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ${{ matrix.service }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}/ragops-${{ matrix.service }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}/ragops-${{ matrix.service }}:${{ github.ref_name }}
+            ghcr.io/${{ github.repository }}/ragops-${{ matrix.service }}:latest
+          build-args: |
+            SERVICE=${{ matrix.service }}
+            REQUIREMENTS=${{ matrix.requirements }}
+            ${{ matrix.extra }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+  deploy:
+    name: Deploy to server
+    needs: publish
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Pull images and restart the stack over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT || 22 }}
+          envs: GITHUB_REPOSITORY,IMAGE_TAG
+          script: |
+            set -e
+            cd "${{ secrets.DEPLOY_PATH }}"
+            echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --remove-orphans
+            docker image prune -f
+            docker compose ps

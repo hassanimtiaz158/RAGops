@@ -1,0 +1,24 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets
+.env
+*.pem
+
+# Generated / large artefacts
+data/processed/
+data/raw/uploads/
+reports/figures/*.tmp
+monitoring/grafana/dashboards/*.bak
+eval/results/*.parquet
+loadtest/results/*.html
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
