@@ -50,8 +50,10 @@ jobs:
           out = Path('data/processed/documents')
           out.mkdir(parents=True, exist_ok=True)
           for doc_id, pages in docs.items():
+              # The test checks 1 <= gold_page <= page_count, not membership in
+              # the gold set, so the fixture needs a full 1..max_page range.
               (out / f'{doc_id}.json').write_text(
-                  json.dumps({'doc_id': doc_id, 'pages': sorted(pages)}),
+                  json.dumps({'doc_id': doc_id, 'pages': list(range(1, max(pages) + 1))}),
                   encoding='utf-8',
               )
           print(f'prepared {len(docs)} document fixtures')

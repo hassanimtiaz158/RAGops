@@ -374,8 +374,8 @@ Workflows live in `.github/workflows/`:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `ci.yml` | PRs and pushes to `main`/`master`, manual | Unit tests, Compose/HAProxy config validation, Python syntax check, and a matrix build of all five application images (with GHA layer cache) |
-| `integration.yml` | Pushes to `main`, manual | Boots the full stack with `LLM_PROVIDER=mock`, waits for indexing, runs `scripts/smoke_test.py`, tears everything down |
+| `ci.yml` | PRs and pushes to `main`/`master`, manual | Unit tests, Compose/HAProxy config validation, Python syntax check, and a matrix build of all five application images (with GHA layer cache) — the required check for new commits |
+| `integration.yml` | Manual only | Boots the full stack with `LLM_PROVIDER=mock`, waits for indexing, runs `scripts/smoke_test.py`, tears everything down |
 | `cd.yml` | Pushes to `main`, manual | Builds and publishes the five images to GitHub Container Registry (tags: commit SHA, branch, `latest`), then optionally deploys over SSH |
 
 ### Local reproduction of CI
