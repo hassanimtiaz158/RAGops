@@ -18,17 +18,17 @@
 
 services:
   embedding:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-embedding:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hassanimtiaz158}/ragops-embedding:${IMAGE_TAG:-latest}
     build: !reset null
   retrieval:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-retrieval:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hassanimtiaz158}/ragops-retrieval:${IMAGE_TAG:-latest}
     build: !reset null
   generation:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-generation:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hassanimtiaz158}/ragops-generation:${IMAGE_TAG:-latest}
     build: !reset null
   gateway:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-gateway:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hassanimtiaz158}/ragops-gateway:${IMAGE_TAG:-latest}
     build: !reset null
   ingestion:
-    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-ingestion:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-hassanimtiaz158}/ragops-ingestion:${IMAGE_TAG:-latest}
     build: !reset null
