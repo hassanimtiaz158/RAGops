@@ -16,7 +16,7 @@ setup and keeps all twelve containers on one host.
 ```
 GitHub push to main
    -> ci.yml        (tests + image builds)
-   -> cd.yml        (publish 5 images to ghcr.io/<owner>/<repo>/ragops-*)
+   -> cd.yml        (publish 5 images to ghcr.io/<owner>/ragops-*)
    -> SSH to EC2    (docker compose pull + up -d)
 
 Internet -> EC2 security group :8000 -> HAProxy -> gateway -> retrieval/generation/embedding -> Qdrant
@@ -138,7 +138,7 @@ it on the server:
 export CR_PAT=<github-pat>
 echo "$CR_PAT" | docker login ghcr.io -u <github-username> --password-stdin
 
-export GITHUB_REPOSITORY=<owner>/<repo>       # lowercase
+export GITHUB_REPOSITORY_OWNER=<owner>        # lowercase GHCR namespace
 export IMAGE_TAG=<commit-sha-from-cd>         # or 'latest' for the newest build
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
@@ -279,7 +279,7 @@ on the instance, using `IMAGE_TAG=<git sha>` passed by the workflow.
 | Cannot SSH | Security group port 22 source, key permissions (`chmod 600`) |
 | `docker: permission denied` | Re-login after `usermod -aG docker` |
 | `docker compose: not found` | Compose plugin path / install step |
-| GHCR pull `denied` | PAT `read:packages`, `docker login ghcr.io`, lowercase `GITHUB_REPOSITORY` |
+| GHCR pull `denied` | PAT `read:packages`, `docker login ghcr.io`, lowercase `GITHUB_REPOSITORY_OWNER` |
 | App 502/503 | `docker compose logs gateway retrieval generation embedding` |
 | No embeddings | Run Step 6; check `curl localhost:8005/ingest/jobs` |
 | Out of memory | Use a larger instance type; check `free -h` and `docker stats` |

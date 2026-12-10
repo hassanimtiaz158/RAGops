@@ -6,7 +6,7 @@
 # loki, promtail, cadvisor) are unchanged.
 #
 # Expected environment on the deploy host:
-#   GITHUB_REPOSITORY=owner/repo
+#   GITHUB_REPOSITORY_OWNER=owner      (lowercase GHCR namespace)
 #   IMAGE_TAG=<git sha published by CD>
 #
 # Usage:
@@ -15,12 +15,12 @@
 
 services:
   embedding:
-    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-embedding:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-embedding:${IMAGE_TAG:-latest}
   retrieval:
-    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-retrieval:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-retrieval:${IMAGE_TAG:-latest}
   generation:
-    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-generation:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-generation:${IMAGE_TAG:-latest}
   gateway:
-    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-gateway:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-gateway:${IMAGE_TAG:-latest}
   ingestion:
-    image: ghcr.io/${GITHUB_REPOSITORY}/ragops-ingestion:${IMAGE_TAG:-latest}
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-ingestion:${IMAGE_TAG:-latest}

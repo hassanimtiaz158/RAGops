@@ -405,7 +405,7 @@ secret (a PAT with `read:packages`) if the deploy host needs persistent registry
 access. The deploy host needs Docker with Compose v2 and outbound access to `ghcr.io`.
 
 `docker-compose.prod.yml` pins the five app services to
-`ghcr.io/<owner>/<repo>/ragops-<service>:${IMAGE_TAG}`. The CD job passes the
+`ghcr.io/<owner>/ragops-<service>:${IMAGE_TAG}` (lowercase owner namespace). The CD job passes the
 commit SHA as `IMAGE_TAG`, so deployments are immutable and rollbacks are just a
 re-run with an older SHA.
 
