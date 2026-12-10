@@ -400,8 +400,9 @@ No secrets are required for CI. For the CD deploy job:
   - `DEPLOY_PATH` — directory containing `docker-compose.yml` and `docker-compose.prod.yml`
   - `DEPLOY_PORT` — optional, defaults to `22`
 
-`GITHUB_TOKEN` is used for GHCR login, so no separate registry token is needed.
-The deploy host needs Docker with Compose v2 and outbound access to `ghcr.io`.
+`GITHUB_TOKEN` is used for GHCR login by default; set the optional `GHCR_TOKEN`
+secret (a PAT with `read:packages`) if the deploy host needs persistent registry
+access. The deploy host needs Docker with Compose v2 and outbound access to `ghcr.io`.
 
 `docker-compose.prod.yml` pins the five app services to
 `ghcr.io/<owner>/<repo>/ragops-<service>:${IMAGE_TAG}`. The CD job passes the
@@ -422,3 +423,9 @@ git push -u origin main
 
 `.env` is git-ignored, so secrets stay local; CI uses `.env.example` with the
 `mock` provider.
+
+### Deploying to AWS
+
+See [`docs/AWS_DEPLOYMENT.md`](docs/AWS_DEPLOYMENT.md) for a step-by-step EC2
+deployment guide (instance sizing, security group, Docker install, GHCR pull,
+Compose startup, embedding job, SSH tunnels and GitHub CD wiring).
