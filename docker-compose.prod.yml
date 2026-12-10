@@ -2,8 +2,11 @@
 #
 # The base docker-compose.yml keeps `build:` sections for local development.
 # This overlay pins the five application services to the images published by
-# GitHub Actions. Infrastructure images (qdrant, haproxy, prometheus, grafana,
-# loki, promtail, cadvisor) are unchanged.
+# GitHub Actions and removes the `build:` sections with `!reset` so Compose
+# never tries to build on the server.
+#
+# Infrastructure images (qdrant, haproxy, prometheus, grafana, loki, promtail,
+# cadvisor) are unchanged.
 #
 # Expected environment on the deploy host:
 #   GITHUB_REPOSITORY_OWNER=owner      (lowercase GHCR namespace)
@@ -16,11 +19,16 @@
 services:
   embedding:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-embedding:${IMAGE_TAG:-latest}
+    build: !reset null
   retrieval:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-retrieval:${IMAGE_TAG:-latest}
+    build: !reset null
   generation:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-generation:${IMAGE_TAG:-latest}
+    build: !reset null
   gateway:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-gateway:${IMAGE_TAG:-latest}
+    build: !reset null
   ingestion:
     image: ghcr.io/${GITHUB_REPOSITORY_OWNER}/ragops-ingestion:${IMAGE_TAG:-latest}
+    build: !reset null
